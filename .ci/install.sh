@@ -171,17 +171,22 @@ if [ "$?" != "0" ]; then exit 255; fi
 docker exec  --user root ndts chown -R tango:tango .
 echo "install nxselector3"
 docker exec ndts mkdir build
-if [ "$1" = "ubuntu22.04" ] ; then
-	docker exec --user root ndts python3 -m pip install . -vv  --no-deps --no-build-isolation
-else
-	docker exec --user root ndts python3 -m pip install . -vv  --no-deps --no-build-isolation  --break-system-packages --root-user-action=ignore
-fi    
-# if [ "$?" != "0" ]; then exit 255; fi
+# options which older versions of pip do not have, e.g. of debian11
+PIPOPTS=""
+for opt in --break-system-packages --root-user-action ; do
+    if docker exec --user root ndts python3 -m pip install --help | grep -q -- "$opt" ; then
+	if [ "$opt" = "--root-user-action" ]; then opt="$opt=ignore"; fi
+	PIPOPTS="$PIPOPTS $opt"
+    fi
+done
+docker exec --user root ndts python3 -m pip install . -vv  --no-deps --no-build-isolation $PIPOPTS
+if [ "$?" != "0" ]; then exit 255; fi
 
 echo "build python3-nxstools docs"
 docker exec ndts mkdir doc/_static
 docker exec ndts sphinx-build  doc build/sphinx/html
-if [ "$1" != "ubuntu26.04" ] && [ "$1" != "ubuntu26.04py" ] && [ "$?" != "0" ]; then exit 255; fi
+ERR=$?
+if [ "$1" != "ubuntu26.04" ] && [ "$1" != "ubuntu26.04py" ] && [ "$ERR" != "0" ]; then exit 255; fi
 
 if  [ "$1" = "debian13py" ] || [ "$1" = "ubuntu26.04py" ] || [ "$1" = "ubuntu26.10py" ] ; then
     echo "remove python3-mysqldb"

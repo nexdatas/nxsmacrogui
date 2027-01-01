@@ -49,24 +49,6 @@ def setLoggerLevel(logger, level):
 
 
 # the main function
-def remove_option(sopt, lopt):
-    pos = None
-    single = True
-    for i, ar in enumerate(sys.argv):
-        if ar.startswith(sopt):
-            pos = i
-            if ar == sopt:
-                single = False
-            break
-        elif ar.startswith(lopt + '='):
-            pos = i
-            break
-    if pos is not None:
-        if not single and len(sys.argv) > pos:
-            sys.argv.pop(pos + 1)
-        sys.argv.pop(pos)
-
-
 def main():
 
     # if "GNOME_DESKTOP_SESSION_ID" not in os.environ:
@@ -92,20 +74,22 @@ def main():
     options = parser.parse_args()
     if options.log:
         setLoggerLevel(logger, options.log)
-        remove_option("", "--log")
     if options.door:
         serverinfo.DOOR_NAME = options.door
-        remove_option("-d", "--door")
     if options.server:
         serverinfo.SELECTORSERVER_NAME = options.server
-        remove_option("-s", "--server")
     try:
         from taurus.external.qt import Qt
     except Exception:
         from taurus.qt import Qt
-    Qt.QCoreApplication.setAttribute(Qt.Qt.AA_X11InitThreads)
-    import sys
-    sys.argv.insert(1, str(os.path.dirname(__file__)))
+    try:
+        Qt.QCoreApplication.setAttribute(Qt.Qt.AA_X11InitThreads)
+    except AttributeError:
+        # not in Qt6
+        pass
+    # all options are used above, other ones are errors of argparse:
+    # taurus gets only the configuration directory
+    sys.argv[1:] = [str(os.path.dirname(__file__))]
     try:
         from taurus.qt.qtgui.taurusgui.taurusgui import main as tmain
     except Exception:

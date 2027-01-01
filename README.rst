@@ -113,7 +113,7 @@ To install it from pip you need also to install pyqt5, e.g.
 
    $ pip install pyqt5
 
-   $ pip install sardana-nxsrecorder
+   $ pip install nxstaurusgui
 
 Moreover it is also good to install
 
@@ -121,11 +121,12 @@ Moreover it is also good to install
 
    $ pip install pytango
    $ pip install sardana
+   $ pip install sardana-nxsrecorder
    $ pip install nxswriter
    $ pip install nxsrecselector
    $ pip install nxsconfigserver
    $ pip install nxstools
-   $ pip install pymysqldb
+   $ pip install pymysql
 
 
 -------------------

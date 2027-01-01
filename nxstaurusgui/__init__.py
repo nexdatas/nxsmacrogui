@@ -23,7 +23,9 @@ GUI for taurusgui
 
 from . import serverinfo
 from . import config
+from .release import __version__
 from xml.dom import minidom
+import logging
 import tempfile
 
 
@@ -44,6 +46,66 @@ def replaceText(node, text):
     """
     if node.firstChild.nodeType == node.TEXT_NODE:
         node.firstChild.replaceWholeText(text)
+
+
+logger = logging.getLogger(__name__)
+
+
+def splitTangoHost(name):
+    """
+    split the tango host from a device name
+
+    :param name: device name or alias, e.g. tango://haso:10000/door/exp/01
+    :type name: :obj:`str`
+    :returns: tango host with its port or None, and the device name
+    :rtype: (:obj:`str`, :obj:`str`)
+    """
+    name = str(name).strip()
+    if name.lower().startswith("tango://"):
+        name = name[8:]
+    first, sep, rest = name.partition("/")
+    if sep and ":" in first:
+        return first, rest
+    return None, name
+
+
+def findMacroServer(db, door):
+    """
+    find the MacroServer of the door
+
+    :param db: default tango database
+    :type db: :class:`tango.Database`
+    :param door: door name, also with its tango host or an alias
+    :type door: :obj:`str`
+    :returns: MacroServer device name, with the tango host if it is not
+              the default one, or None
+    :rtype: :obj:`str`
+    """
+    host, name = splitTangoHost(door)
+    names = set([name.lower()])
+    try:
+        # the device name of an alias
+        names.add(str(tango.DeviceProxy(door).name()).lower())
+    except Exception:
+        pass
+    prefix = ""
+    if host:
+        hname, port = host.split(":", 1)
+        if hname.split(".")[0].lower() != \
+                str(db.get_db_host()).split(".")[0].lower() or \
+                str(port) != str(db.get_db_port()):
+            db = tango.Database(hname, int(port))
+            prefix = "%s/" % host
+    for dv in db.get_device_exported_for_class("MacroServer"):
+        try:
+            dp = tango.DeviceProxy(prefix + dv)
+            dp.ping()
+            doors = [splitTangoHost(dr)[1].lower()
+                     for dr in (dp.DoorList or [])]
+            if names.intersection(doors):
+                return prefix + dv
+        except Exception:
+            pass
 
 
 def findDevices():
@@ -88,17 +150,17 @@ def findDevices():
                 pass
 
     if not serverinfo.MACROSERVER_NAME:
-        dvs = db.get_device_exported_for_class("MacroServer")
-        for dv in dvs:
+        if serverinfo.DOOR_NAME:
             try:
-                dp = tango.DeviceProxy(dv)
-                dp.ping()
-                dl = dp.DoorList
-                if serverinfo.DOOR_NAME in dl:
-                    serverinfo.MACROSERVER_NAME = dv
-                    break
-            except Exception:
-                pass
+                serverinfo.MACROSERVER_NAME = findMacroServer(
+                    db, serverinfo.DOOR_NAME)
+            except Exception as e:
+                # e.g. another tango host is not available
+                logger.warning(str(e))
+        if not serverinfo.MACROSERVER_NAME:
+            logger.warning(
+                "No running MacroServer of the door %s found: "
+                "the macro panels will not work" % serverinfo.DOOR_NAME)
 
 
 def changeXML(ifile):
@@ -144,7 +206,7 @@ def changeXML(ifile):
     if indom:
         clxml = indom.toxml()
         if serverinfo.TMPFILE:
-            f = open(serverinfo.TMPFILE, 'w')
+            f = open(serverinfo.TMPFILE, 'wb')
         else:
             f = tempfile.NamedTemporaryFile(delete=False)
         if hasattr(clxml, "encode"):
@@ -162,4 +224,4 @@ if serverinfo.FIND:
 
 XML_CONFIG_DIR, XML_CONFIG = config.XML_CONFIG_DIR, config.XML_CONFIG
 
-__all__ = ['XML_CONFIG_DIR', 'XML_CONFIG']
+__all__ = ['XML_CONFIG_DIR', 'XML_CONFIG', '__version__']
