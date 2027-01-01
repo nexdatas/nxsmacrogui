@@ -28,10 +28,14 @@ class TaurusValueHB(TaurusValue):
         self._attr = attr or 'position'
         self.setEventBufferPeriod(period)
 
-    def setModel(self, model):
+    def setModel(self, model, **kwargs):
         """sets the widget model
 
-        :param model: tango device name
+        :param model: tango device name, None or an empty string to clear it
         :type model: :obj:`str`
+        :param kwargs: other arguments of :meth:`TaurusValue.setModel`
+        :type kwargs: :obj:`dict` <:obj:`str`, `any`>
         """
-        TaurusValue.setModel(self, model + "/" + self._attr)
+        if model:
+            model = model + "/" + self._attr
+        TaurusValue.setModel(self, model, **kwargs)

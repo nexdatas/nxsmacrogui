@@ -1,3 +1,12 @@
+2027-01-01 Jan Kotanski <jankotan@gmail.com>
+	* nxsmacrogui: the GUI starts also with --log and with the long options and their values separated by spaces
+	* the MacroServer found also for doors with a tango host, in another letter case or given by an alias, a warning if it is not found
+	* TaurusValueHB: the model can be cleared
+	* nxsmacrogui with Qt bindings without AA_X11InitThreads, e.g. of Qt6
+	* the configuration file written again, nxstaurusgui.__version__
+	* pip commands in README.rst
+	* CI: errors of the package installation and of the documentation
+
 2026-11-25 Jan Kotanski <jankotan@gmail.com>
 	* change URL for HDRI repository (#39)
 	* remove python2 support

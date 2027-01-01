@@ -20,13 +20,15 @@
 # unittests for field Tags running Tango Server
 #
 import unittest
+from unittest.mock import MagicMock, patch
 import os
 import sys
 import random
 import struct
 import binascii
 import nxsselector
-from nxstaurusgui import NXSMacroGUI
+import nxstaurusgui
+from nxstaurusgui import NXSMacroGUI, heartbeat, release, serverinfo
 
 import taurus.qt.qtgui.application
 
@@ -218,6 +220,133 @@ options:
                     self.assertTrue(
                         vt.endswith(helpinfo))
                 self.assertEqual('', er)
+
+
+class NXSTaurusGUIDevicesTest(unittest.TestCase):
+    """ arguments and devices, without a tango database and a GUI """
+
+    def setUp(self):
+        for name in ("DOOR_NAME", "MACROSERVER_NAME", "FIND", "TMPFILE",
+                     "SELECTORSERVER_NAME"):
+            patcher = patch.object(serverinfo, name, None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def main(self, *args):
+        """ arguments of taurus """
+        argv = []
+        with patch("taurus.qt.qtgui.taurusgui.taurusgui.main", create=True,
+                   side_effect=lambda: argv.extend(sys.argv)), \
+                patch.object(NXSMacroGUI, "setLoggerLevel") as level, \
+                patch.object(sys, "argv", ["nxsmacrogui"] + list(args)):
+            NXSMacroGUI.main()
+        return argv, level
+
+    def test_arguments(self):
+        confdir = os.path.dirname(NXSMacroGUI.__file__)
+        for args in (["--log", "debug"], ["--log=debug"],
+                     ["--door", "door/exp/01"], ["--door=door/exp/01"],
+                     ["-d", "door/exp/01"], ["-ddoor/exp/01"],
+                     ["--ser", "nxs/sel/1", "--log", "debug"],
+                     ["-s", "nxs/sel/1", "-d", "door/exp/01",
+                      "--log", "debug"], []):
+            with self.subTest(args=args):
+                serverinfo.DOOR_NAME = None
+                serverinfo.SELECTORSERVER_NAME = None
+                argv, level = self.main(*args)
+                self.assertEqual(argv, ["nxsmacrogui", confdir])
+                text = " ".join(args)
+                self.assertEqual(level.called, "debug" in text)
+                self.assertEqual(
+                    serverinfo.DOOR_NAME,
+                    "door/exp/01" if "door/exp" in text else None)
+                self.assertEqual(
+                    serverinfo.SELECTORSERVER_NAME,
+                    "nxs/sel/1" if "nxs/sel" in text else None)
+
+    def test_without_x11_attribute(self):
+        from taurus.external.qt import Qt
+        with patch.object(Qt.QCoreApplication, "setAttribute",
+                          side_effect=AttributeError("AA_X11InitThreads")):
+            self.assertEqual(len(self.main()[0]), 2)
+
+    def tango(self):
+        """ tango module with MacroServers of two tango hosts """
+        doors = {
+            "ms/exp/01": ["door/exp/00", "Door/exp/01"],
+            "ms/exp/02": ["tango://haso:10000/door/exp/02"],
+            "other:10000/ms/exp/01": ["door/exp/07"]}
+        aliases = {"mydoor": "door/exp/01"}
+
+        def proxy(name):
+            dp = MagicMock()
+            dp.name.return_value = aliases.get(name, name)
+            dp.DoorList = doors.get(name)
+            return dp
+
+        def database(host="haso", port=10000):
+            db = MagicMock()
+            db.get_db_host.return_value = host + ".desy.de"
+            db.get_db_port.return_value = str(port)
+            db.get_device_exported_for_class.side_effect = \
+                lambda cls: [
+                    "ms/exp/01", "ms/exp/02"] if cls == "MacroServer" else []
+            return db
+        module = MagicMock()
+        module.DeviceProxy.side_effect = proxy
+        module.Database.side_effect = database
+        return patch.object(nxstaurusgui, "tango", module)
+
+    def test_macroserver(self):
+        with self.tango():
+            for door, macroserver in (
+                    ("door/exp/01", "ms/exp/01"),
+                    ("DOOR/EXP/01", "ms/exp/01"),
+                    ("mydoor", "ms/exp/01"),
+                    ("haso:10000/door/exp/01", "ms/exp/01"),
+                    ("tango://haso.desy.de:10000/door/exp/02", "ms/exp/02"),
+                    ("other:10000/door/exp/07", "other:10000/ms/exp/01"),
+                    # a door of another tango host
+                    ("other:10000/door/exp/01", None),
+                    ("door/exp/09", None)):
+                with self.subTest(door=door):
+                    serverinfo.DOOR_NAME = door
+                    serverinfo.MACROSERVER_NAME = None
+                    with patch.object(nxstaurusgui.logger,
+                                      "warning") as warning:
+                        nxstaurusgui.findDevices()
+                    self.assertEqual(
+                        serverinfo.MACROSERVER_NAME, macroserver)
+                    self.assertEqual(warning.called, macroserver is None)
+
+    def test_change_twice(self):
+        # the temporary file written again
+        config = os.path.join(os.path.dirname(nxstaurusgui.__file__),
+                              "data", "config.xml")
+        with self.tango():
+            serverinfo.DOOR_NAME = "door/exp/01"
+            fname = nxstaurusgui.changeXML(config)
+            self.addCleanup(os.remove, fname)
+            with open(fname) as fl:
+                first = fl.read()
+            self.assertIn("ms/exp/01", first)
+            self.assertEqual(nxstaurusgui.changeXML(config), fname)
+            with open(fname) as fl:
+                self.assertEqual(fl.read(), first)
+
+    def test_heartbeat_model(self):
+        # the widget without its constructor
+        widget = MagicMock(_attr="position")
+        with patch.object(heartbeat.TaurusValue, "setModel") as base:
+            for model, expected in (("p09/motor/1", "p09/motor/1/position"),
+                                    ("", ""), (None, None)):
+                heartbeat.TaurusValueHB.setModel(widget, model)
+                base.assert_called_with(widget, expected)
+            heartbeat.TaurusValueHB.setModel(widget, None, key="k")
+            base.assert_called_with(widget, None, key="k")
+
+    def test_package_version(self):
+        self.assertEqual(nxstaurusgui.__version__, release.__version__)
 
 
 if __name__ == '__main__':
